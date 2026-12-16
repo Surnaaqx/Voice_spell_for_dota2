@@ -1,173 +1,134 @@
-import speech_recognition as sr
-from pynput import keyboard, mouse
+"""Голосовое управление Dota 2: офлайн-распознавание (Vosk) + очередь команд.
+
+Установка:  pip install vosk sounddevice pynput
+Запуск:     python voice_dota.py
+"""
+import json
+import queue
+import threading
 import time
 
+from pynput import keyboard, mouse
 
-keyboard_controller = keyboard.Controller()
-mouse_controller = mouse.Controller()
+# Пауза между командами в очереди (сек). Увеличьте, если следующий спелл
+# прерывает каст предыдущего.
+CAST_DELAY = 0.6
+KEY_HOLD = 0.03
+SAMPLE_RATE = 16000
+BLOCK = 1600  # 0.1 сек звука
 
-
-def listen_for_command():
-
-    r = sr.Recognizer()
-    with sr.Microphone() as source:
-        print("\n" + "=" * 50)
-        print("🟢 АКТИВНОЕ ПРОСЛУШИВАНИЕ. Говорите команду...")
-        r.adjust_for_ambient_noise(source, duration=0.1)
-        try:
-            # Ждём до 4 секунд на ожидание, но даем самой команде до 8 секунд
-            audio = r.listen(source, timeout=4, phrase_time_limit=8)
-        except sr.WaitTimeoutError:
-            print("⌛️ Время ожидания истекло. Повторите попытку.")
-            return None
-
-    try:
-        text = r.recognize_google(audio, language="ru-RU").lower()
-        print(f"\n✅ Успешно распознано: {text}")
-        return text
-    except sr.UnknownValueError:
-        print("❌ Не удалось распознать речь. Попробуйте повторить.")
-        return None
-    except sr.RequestError as e:
-        print(f"❌ Ошибка запроса Google Speech Recognition; проверьте интернет и API ключи. {e}")
-        return None
-
-def execute_command(text):
-    if text is None or not text:
-        print("--- Нет команды для выполнения ---")
-        return "Некорректный или пустой запрос."
+ORDINALS = {1: ["первый"], 2: ["второй"], 3: ["третий"],
+            4: ["четвертый", "четвёртый"], 5: ["пятый"], 6: ["шестой"]}
+SPELL_WORDS = ["спел", "спелл", "скилл", "скил"]
+SPELL_KEYS = {1: "q", 2: "w", 3: "e", 4: "d", 5: "f", 6: "r"}
 
 
-
-    if any(keyword in text for keyword in ["ульта", "шестой spell", "шестой скилл"]):
-        print("⚙️ Выполнение макроса: УЛЬТ!")
-        keyboard_controller.press('r')
-        time.sleep(0.1)
-        keyboard_controller.release('r')
-        return "🔥 УЛЬТА АКТИВИРОВАНА!"
-
-    elif any(keyword in text for keyword in ["атака", "ударить", "бей"]):
-        print("⚙️ Выполнение макроса: АТАКА...")
-        keyboard_controller.press('a')
-        time.sleep(0.1)
-        keyboard_controller.release("a")
-        return "⚔️ Атака выполнена!"
-    elif any(keyword in text for keyword in ["идти","мов"]):
-        print("⚙️ Выполнение макроса: Идти...")
-        mouse_controller.click(mouse.Button.right, 1)
-        return "⚔️ Атака выполнена!"
-    elif any(keyword in text for keyword in ["первый сп", "первый скилл"]):
-        print("⚙️ Выполнение макроса: Первый спел...")
-        keyboard_controller.press('q')
-        time.sleep(0.1)
-        keyboard_controller.release('q')
-        return "✨ Первый спел активирован!"
-
-    elif any(keyword in text for keyword in ["второй сп", "второй скилл"]):
-        print("⚙️ Выполнение макроса: Второй спел...")
-        keyboard_controller.press('w')
-        time.sleep(0.1)
-        keyboard_controller.release('w')
-        return "✨ Второй спел активирован!"
-
-    elif any(keyword in text for keyword in ["третий сп", "третий скилл"]):
-        print("⚙️ Выполнение макроса: Третий спел...")
-        keyboard_controller.press('e')
-        time.sleep(0.1)
-        keyboard_controller.release('e')
-        return "✨ Третий спел активирован!"
-
-    elif any(keyword in text for keyword in ["четвёртый сп", "четвёртый скилл"]):
-        print("⚙️ Выполнение макроса: Четвёртый спел...")
-        keyboard_controller.press('d')
-        time.sleep(0.1)
-        keyboard_controller.release('d')
-        return "✨ Четвёртый спел активирован!"
-    elif any(keyword in text for keyword in ["пятый сп", "пятый скилл"]):
-        print("⚙️ Выполнение макроса: Пятый спел...")
-        keyboard_controller.press("f")
-        time.sleep(0.1)
-        keyboard_controller.release("f")
-        return "✨ Пятый спел активирован!"
-    # ... Добавляйте остальные скиллы (пятый, шестой и т.д.) по этой схеме
-    elif any(keyword in text for keyword in ["первый предмет", "первый слот"]):
-        print("⚙️ Выполнение макроса: Первый предмет...")
-        keyboard_controller.press("1")
-        time.sleep(0.1)
-        keyboard_controller.release("1")
-        return "✨ Первый предмет активирован!"
-    elif any(keyword in text for keyword in ["второй предмет", "второй слот"]):
-        print("⚙️ Выполнение макроса: Второй предмет...")
-        keyboard_controller.press("2")
-        time.sleep(0.1)
-        keyboard_controller.release("2")
-        return "✨ Второй предмет активирован!"
-    elif any(keyword in text for keyword in ["третий предмет", "третий слот"]):
-        print("⚙️ Выполнение макроса: третий предмет...")
-        keyboard_controller.press("3")
-        time.sleep(0.1)
-        keyboard_controller.release("3")
-        return "✨ Третий предмет активирован!"
-    elif any(keyword in text for keyword in ["четвёртый предмет", "четвёртый слот"]):
-        print("⚙️ Выполнение макроса: Четвёртый предмет...")
-        keyboard_controller.press("4")
-        time.sleep(0.1)
-        keyboard_controller.release("4")
-        return "✨ Четвёртый предмет активирован!"
-    elif any(keyword in text for keyword in ["пятый предмет", "пятый слот"]):
-        print("⚙️ Выполнение макроса: Пятый предмет...")
-        keyboard_controller.press("5")
-        time.sleep(0.1)
-        keyboard_controller.release("5")
-        return "✨ Пятый предмет активирован!"
-    elif any(keyword in text for keyword in ["шестой предмет", 'шестой слот']):
-        print("⚙️ Выполнение макроса: Шестой предмет...")
-        keyboard_controller.press("6")
-        time.sleep(0.1)
-        keyboard_controller.release("6")
-        return "✨ Шестой предмет активирован!"
-    elif any(keyword in text for keyword in ["нейтралка", "нейтральный предмет"]):
-        print("⚙️ Выполнение макроса: Нейтральный предмет...")
-        keyboard_controller.press("n")
-        time.sleep(0.1)
-        keyboard_controller.release("n")
-        return "✨ Нейтральный предмет активирован!"
-    elif any(keyword in text for keyword in ["тп", "телепорт"]):
-        print("⚙️ Выполнение макроса: Телепорт...")
-        keyboard_controller.press("t")
-        time.sleep(0.1)
-        keyboard_controller.release("t")
-        return "✨ телепорт активирован!"
-    else:
-        print("--- Нет соответствующей команды в базе знаний ---")
-        return "Неизвестное действие."
+def build_commands():
+    """Словарь: фраза -> клавиша ('rclick' = правая кнопка мыши)."""
+    commands = {}
+    for n, variants in ORDINALS.items():
+        for o in variants:
+            for word in SPELL_WORDS:
+                commands[f"{o} {word}"] = SPELL_KEYS[n]
+            for word in ("предмет", "слот"):
+                commands[f"{o} {word}"] = str(n)
+    for phrases, key in [
+        (["ульта", "ульт"], "r"),
+        (["атака", "ударить", "бей"], "a"),
+        (["идти", "иди"], "rclick"),
+        (["нейтралка", "нейтральный предмет"], "6"),
+        (["телепорт", "тп", "тэ пэ"], "5"),
+    ]:
+        for p in phrases:
+            commands[p] = key
+    return commands
 
 
-def main_loop():
-    """Главный цикл, который непрерывно ждёт и обрабатывает команды."""
-    print("\n" + "=" * 60)
-    print("🌟 АССИСТЕНТ ГОТОВ К РАБОТЕ. Нажмите Ctrl+C для остановки.")
-    print("=" * 60)
+COMMANDS = build_commands()
+MAX_WORDS = max(len(p.split()) for p in COMMANDS)
 
+
+def parse(text):
+    """Находит все команды в тексте по порядку: [(фраза, клавиша), ...]."""
+    words = text.lower().split()
+    found, i = [], 0
+    while i < len(words):
+        for size in range(MAX_WORDS, 0, -1):
+            phrase = " ".join(words[i:i + size])
+            if phrase in COMMANDS:
+                found.append((phrase, COMMANDS[phrase]))
+                i += size
+                break
+        else:
+            i += 1
+    return found
+
+
+class Streamer:
+    """Отдаёт каждую команду один раз, не дожидаясь конца фразы."""
+
+    def __init__(self):
+        self.sent = 0
+
+    def feed(self, text, final):
+        found = parse(text)
+        new = found[self.sent:]
+        self.sent = 0 if final else max(self.sent, len(found))
+        return new
+
+
+def press(key, kb, ms):
+    if key == "rclick":
+        ms.click(mouse.Button.right, 1)
+        return
+    kb.press(key)
+    time.sleep(KEY_HOLD)
+    kb.release(key)
+
+
+def worker(actions):
+    kb, ms = keyboard.Controller(), mouse.Controller()
     while True:
-        try:
-            command_text = listen_for_command()
+        phrase, key = actions.get()
+        print(f"▶ {phrase} [{key}]   в очереди: {actions.qsize()}")
+        press(key, kb, ms)
+        time.sleep(CAST_DELAY)
 
-            if command_text is not None:
-                # Шаг 2 и 3:
-                result = execute_command(command_text)
-                print(f"\n✨ [РЕЗУЛЬТАТ]: {result}")
 
-            time.sleep(1)
+def main():
+    import sounddevice as sd
+    from vosk import KaldiRecognizer, Model, SetLogLevel
 
-        except KeyboardInterrupt:
-            print("\n\n👋 Система остановлена пользователем.")
-            break
-        except Exception as e:
-            print(f"\n[КРИТИЧЕСКАЯ ОШИБКА]: Произошла ошибка {e}. Перезапуск цикла...")
-            time.sleep(2)
+    SetLogLevel(-1)
+    print("Загрузка модели (первый запуск скачает её, нужен интернет)...")
+    model = Model(lang="ru")
+    # Ограниченный словарь: быстрее и точнее, чем обычная диктовка
+    grammar = json.dumps(list(COMMANDS) + ["[unk]"], ensure_ascii=False)
+    rec = KaldiRecognizer(model, SAMPLE_RATE, grammar)
+
+    audio, actions = queue.Queue(), queue.Queue()
+    threading.Thread(target=worker, args=(actions,), daemon=True).start()
+    streamer = Streamer()
+
+    def on_audio(data, frames, time_info, status):
+        audio.put(bytes(data))
+
+    with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16",
+                           channels=1, callback=on_audio):
+        print("🟢 Слушаю. Ctrl+C для остановки.")
+        while True:
+            try:
+                data = audio.get(timeout=0.5)  # timeout, чтобы работал Ctrl+C
+            except queue.Empty:
+                continue
+            final = rec.AcceptWaveform(data)
+            result = json.loads(rec.Result() if final else rec.PartialResult())
+            for cmd in streamer.feed(result.get("text" if final else "partial", ""), final):
+                actions.put(cmd)
 
 
 if __name__ == "__main__":
-    main_loop()
-#1wqtn
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n👋 Остановлено.")
